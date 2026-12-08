@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
-import { getCollection, getCatalogVersion } from '../services/api';
-
+import {
+	useEffect,
+	useState
+} from 'react';
+import {
+	getCollection,
+	getCatalogVersion
+} from '../services/api';
 const cache = new Map();
 const inflight = new Map();
 const LS_PREFIX = 'ks_gamedata_v5_';
 const VERSION_KEY = 'ks_catalog_version';
 const LS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // soft TTL only; version wins over TTL
-
 export function clearGameDataCache() {
 	cache.clear();
 	inflight.clear();
@@ -45,18 +49,23 @@ function readStored(name) {
 
 function writeStored(name, data) {
 	try {
-		const payload = JSON.stringify({ __ts: Date.now(), data });
+		const payload = JSON.stringify({
+			__ts: Date.now(),
+			data
+		});
 		localStorage.setItem(LS_PREFIX + name, payload);
 		sessionStorage.setItem(LS_PREFIX + name, payload);
 	} catch {
 		try {
-			sessionStorage.setItem(LS_PREFIX + name, JSON.stringify({ __ts: Date.now(), data }));
+			sessionStorage.setItem(LS_PREFIX + name, JSON.stringify({
+				__ts: Date.now(),
+				data
+			}));
 		} catch {
 			/* quota */
 		}
 	}
 }
-
 /**
  * Fetch one collection from the API.
  * @param {string} name
@@ -66,22 +75,18 @@ async function fetchCollection(name, opts = {}) {
 	const force = !!opts.force;
 	if (!force && cache.has(name)) return cache.get(name);
 	if (!force && inflight.has(name)) return inflight.get(name);
-
-	const p = getCollection(name)
-		.then((data) => {
-			cache.set(name, data);
-			writeStored(name, data);
-			inflight.delete(name);
-			return data;
-		})
-		.catch((e) => {
-			inflight.delete(name);
-			throw e;
-		});
+	const p = getCollection(name).then((data) => {
+		cache.set(name, data);
+		writeStored(name, data);
+		inflight.delete(name);
+		return data;
+	}).catch((e) => {
+		inflight.delete(name);
+		throw e;
+	});
 	inflight.set(name, p);
 	return p;
 }
-
 /**
  * Compare server catalog version to the one stored in the browser.
  * If they differ (or missing), wipe all game-data caches so the next
@@ -90,7 +95,9 @@ async function fetchCollection(name, opts = {}) {
  */
 export async function ensureCatalogFresh() {
 	try {
-		const { version } = await getCatalogVersion();
+		const {
+			version
+		} = await getCatalogVersion();
 		if (!version) return;
 		let stored = null;
 		try {
@@ -110,31 +117,15 @@ export async function ensureCatalogFresh() {
 		// Offline / 401 — keep existing cache; do not block the app
 	}
 }
-
 /** Prefetch catalogs in background (call after login). */
 export function prefetchGameData(collections) {
-	const list =
-		collections ||
-		[
-			'heroes',
-			'hero_gears',
-			'forgehammers',
-			'buildings',
-			'troops',
-			'war_academy',
-			'masters',
-			'widgets',
-			'pets',
-			'misc',
-			'gov_gears',
-			'gov_charms',
-			'points',
-		];
+	const list = collections || ['heroes', 'hero_gears', 'forgehammers', 'buildings', 'troops', 'war_academy', 'masters', 'widgets', 'pets', 'misc', 'gov_gears', 'gov_charms', 'points', ];
 	list.forEach((c) => {
-		fetchCollection(c, { force: true }).catch(() => {});
+		fetchCollection(c, {
+			force: true
+		}).catch(() => {});
 	});
 }
-
 export function useGameData(collection) {
 	// Hydrate memory cache from localStorage synchronously on first use
 	if (!cache.has(collection)) {
@@ -144,52 +135,47 @@ export function useGameData(collection) {
 	const [data, setData] = useState(() => cache.get(collection) || null);
 	const [loading, setLoading] = useState(() => !cache.has(collection));
 	const [error, setError] = useState(null);
-
 	useEffect(() => {
 		let cancelled = false;
-
 		(async () => {
 			// Always re-check catalog version once per mount cycle so
 			// seed/redeploy invalidates without the user clearing storage.
 			await ensureCatalogFresh();
 			if (cancelled) return;
-
 			if (cache.has(collection)) {
 				setData(cache.get(collection));
 				setLoading(false);
 				setError(null);
 				// Soft revalidate: always hit network after version check
-				fetchCollection(collection, { force: true })
-					.then((d) => {
-						if (!cancelled) setData(d);
-					})
-					.catch(() => {});
+				fetchCollection(collection, {
+					force: true
+				}).then((d) => {
+					if (!cancelled) setData(d);
+				}).catch(() => {});
 				return;
 			}
-
 			setLoading(true);
 			try {
-				const d = await fetchCollection(collection, { force: true });
+				const d = await fetchCollection(collection, {
+					force: true
+				});
 				if (!cancelled) {
 					setData(d);
 					setError(null);
 				}
 			} catch (e) {
 				if (!cancelled) {
-					const msg =
-						e.status === 401 ? 'Login required to load game data' : e.message || 'Failed to load';
+					const msg = e.status === 401 ? 'Login required to load game data' : e.message || 'Failed to load';
 					setError(msg);
 				}
 			} finally {
 				if (!cancelled) setLoading(false);
 			}
 		})();
-
 		return () => {
 			cancelled = true;
 		};
 	}, [collection]);
-
 	return {
 		data,
 		loading: loading && !data,
